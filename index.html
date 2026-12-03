@@ -4399,9 +4399,9 @@ function renderWeeklyGrid(){
         const inPreview = isInDragPreview(day, slot.idx);
         const chosenBg = chosen.type==='재방' ? '#e5e5ea' : chosen.type==='본방' ? '#FFFF00' : chosen.type==='생방' ? '#C6EFCE' : 'var(--accent-light)';
         const chosenColor = chosen.type ? 'var(--btn-dark)' : 'var(--accent)';
-        const chosenTitle = escapeHtml(`${chosen.name}${chosen.repPlayers ? ' · '+chosen.repPlayers : ''} (추천 · ${chosen.avgRating!=null ? '예상 '+Number(chosen.avgRating).toFixed(3)+'%' : chosen.score+'점'})${chosen.type?' · '+chosen.type:''}`);
+        const chosenTitle = escapeHtml(`${chosen.displayName || chosen.name}${chosen.repPlayers ? ' · '+chosen.repPlayers : ''} (추천 · ${chosen.avgRating!=null ? '예상 '+Number(chosen.avgRating).toFixed(3)+'%' : chosen.score+'점'})${chosen.type?' · '+chosen.type:''}`);
         html += `<div onmousedown="onCellMouseDown(event,'${day}', ${slot.idx})" onmouseover="onCellMouseOver('${day}', ${slot.idx})" ondragover="event.preventDefault()" ondrop="onCellDrop(event,'${day}', ${slot.idx})" style="height:18px; border-radius:${isStart?'6px 6px 0 0':'0'}; background:${inPreview?'#b8ddfc':chosenBg}; color:${chosenColor}; display:flex; align-items:center; justify-content:center; font-size:9px; font-weight:700; cursor:pointer; position:relative; padding:0 3px; overflow:hidden;" title="${chosenTitle} — 드래그해서 범위 다시 선택 가능">
-          ${isStart ? `<span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(chosen.name)}${chosen.repPlayers ? ' · '+escapeHtml(chosen.repPlayers) : ''}</span><span onclick="event.stopPropagation(); removeRecommendedBlock(${chosen.id})" style="position:absolute; top:0; right:2px; cursor:pointer; opacity:0.5; font-size:9px;">✕</span>` : ''}
+          ${isStart ? `<span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(chosen.displayName || chosen.name)}${chosen.repPlayers ? ' · '+escapeHtml(chosen.repPlayers) : ''}</span><span onclick="event.stopPropagation(); removeRecommendedBlock(${chosen.id})" style="position:absolute; top:0; right:2px; cursor:pointer; opacity:0.5; font-size:9px;">✕</span>` : ''}
         </div>`;
       } else {
         const inPreview = isInDragPreview(day, slot.idx);
@@ -4699,6 +4699,10 @@ function getProgramItems(all){
   return m;
 }
 
+// 주간편성 표시에서 프로그램명 옆에 다룬 대회명(segment_topic)을 붙일 코너쇼(사용자 확정 6개, 2026-12-03).
+// 비교 화면용 CMP_YEARKEY_AT_PLAYERS_STAGE와 별개(K바둑 프로그램 등은 제외).
+const WS_TOPIC_IN_NAME = new Set(['빅매치승부처', 'BEST초점국', 'EASYGO명국쉽게보기', 'EASYGO초점국', '세상친절한바둑', '세계바둑클래식']);
+
 // 회차 묶기는 슬롯과 무관하므로 데이터 묶음(all)마다 한 번만 계산해서 재사용
 const __wsEpisodeCache = new WeakMap();
 function groupHistoryByEpisode(all){
@@ -4927,9 +4931,13 @@ function scoreEpisodesForSlot(day, slot, all, rules = true){
     const { poolAtSlot, poolAll, ...rLite } = r;
     const base = v ? v.raw : 100; // 체급을 못 구하면(이력 없음) 보통 수준으로 가정
     const score = Math.max(10, Math.round(base) - penalty + boost);
-    const repPlayers = g.players + (g.round ? ' · '+g.round : '') + ' · ' + g.year;
+    // 코너쇼 6개는 프로그램명 옆에 다룬 대회명을 붙여 표시(2026-12-03). name은 기록 찾기 등에 쓰이므로 그대로 두고 표시용 이름만 따로.
+    const topic = WS_TOPIC_IN_NAME.has(g.name) ? mostCommon(g.items.map(x=>x.segment_topic).filter(Boolean)) : null;
+    const displayName = topic ? g.name + ' ' + topic : null;
+    const roundShown = (topic && g.round === topic) ? '' : g.round; // 라운드가 비어 대회명이 라운드 자리에 온 경우 두 번 안 나오게
+    const repPlayers = g.players + (roundShown ? ' · '+roundShown : '') + ' · ' + g.year;
     return {
-      program_id: g.program_id, name: g.name, episodeKey: key, avgDurationMin,
+      program_id: g.program_id, name: g.name, displayName, episodeKey: key, avgDurationMin,
       rawScore: base, // 순위 조정 전 값(순수 데이터 정렬용)
       tournament_type: g.items[0]?.tournament_type || null,
       ...rLite,
@@ -5080,7 +5088,7 @@ async function loadCellRecommendations(day, startIdx, endIdx){
   const renderCandidateCard = (c) => {
     const used = usedProgramIds.has(c.program_id);
     const payload = JSON.stringify({
-      name: c.name, score: c.score, basis: c.basis, type: WS_REC_TYPE,
+      name: c.name, displayName: c.displayName || null, score: c.score, basis: c.basis, type: WS_REC_TYPE,
       program_id: c.program_id, repPlayers: c.repPlayers || null, avgRating: c.avgRating,
       episodeKey: c.episodeKey || null, // 직접 고른 회차도 자동채우기·다음 주 중복 방지에서 인식되도록 같이 저장
     }).replace(/'/g,"&apos;");
@@ -5105,7 +5113,7 @@ async function loadCellRecommendations(day, startIdx, endIdx){
     return `
       <button onclick='chooseRecommendation(${payload})' style="display:block; width:100%; text-align:left; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:${used?'var(--bg-subtle)':'var(--bg-card)'}; margin-bottom:6px; cursor:pointer; font-family:inherit;">
         <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px;">
-          <span style="font-weight:700; font-size:13px; word-break:break-all;">${c.name}</span>
+          <span style="font-weight:700; font-size:13px; word-break:break-all;">${c.displayName || c.name}</span>
           <span style="font-weight:700; font-size:13px; color:var(--accent); white-space:nowrap;">예상 ${c.avgRating!=null ? c.avgRating.toFixed(3)+'%' : '-'}</span>
         </div>
         ${c.repPlayers ? `<div style="font-size:11px; color:var(--text-secondary); margin-top:3px;">대진: ${c.repPlayers}</div>` : ''}
@@ -5196,7 +5204,7 @@ function chooseRecommendation(choice){
   recommendedBlocks = recommendedBlocks.filter(b => !(b.day===wsSelectedCell.day && b.startIdx < wsSelectedCell.endIdx+1 && b.endIdx > wsSelectedCell.startIdx));
   recommendedBlocks.push({
     id: recSeq++, day: wsSelectedCell.day, startIdx: wsSelectedCell.startIdx, endIdx: wsSelectedCell.endIdx + 1,
-    name: choice.name, score: choice.score, basis: choice.basis, type: choice.type,
+    name: choice.name, displayName: choice.displayName || null, score: choice.score, basis: choice.basis, type: choice.type,
     program_id: choice.program_id, repPlayers: choice.repPlayers, avgRating: choice.avgRating,
     episodeKey: choice.episodeKey || undefined,
   });
@@ -5259,7 +5267,7 @@ async function saveAutoFillAsTemplate(){
     ...autoFillFixed.map(({id, ...rest}) => rest),
     ...autoFillResults.map(b => ({
       day: b.day, startIdx: b.startIdx, endIdx: b.endIdx,
-      name: b.name + (b.repPlayers ? ' · '+b.repPlayers : ''), type: '재방',
+      name: (b.displayName || b.name) + (b.repPlayers ? ' · '+b.repPlayers : ''), type: '재방',
     })),
   ];
   await upsertTemplateByName(name, combined);
@@ -5372,7 +5380,7 @@ async function computeAutoFillBlocks(fixedList, preExcludedEpisodeKeys, alreadyO
       // 이미 칸 크기별 길이 범위(wsDurationRange) 검증을 통과한 후보이므로 칸 크기 그대로 자리를 차지시킴
       results.push({
         day, startIdx, endIdx: endIdx + 1,
-        name: best.name, score: best.score, basis: best.basis, type: WS_REC_TYPE,
+        name: best.name, displayName: best.displayName || null, score: best.score, basis: best.basis, type: WS_REC_TYPE,
         program_id: best.program_id, repPlayers: best.repPlayers, avgRating: best.avgRating, episodeKey: best.episodeKey,
       });
       usedInThisRun.add(best.episodeKey);
@@ -5539,7 +5547,7 @@ function wsCompareGridHtml(blocks, otherBlocks, title, base){
       const label = String(item.name ?? '').split('\n')[0];
       const tip = fixed
         ? `[${item.type}] 고정 · ${String(item.name ?? '').replace(/\n/g,' ')}`
-        : `${item.name}${item.repPlayers ? ' · '+item.repPlayers : ''} · ${WS_SLOTS[item.startIdx].label}~${wsSlotEndLabel(item.endIdx-1)} (${(item.endIdx-item.startIdx)*30}분)${Number.isFinite(item.avgRating) ? ' · 예상 '+item.avgRating.toFixed(3)+'%' : ''}${differs ? ' — 다른 방식과 다름' : ''}`;
+        : `${item.displayName || item.name}${item.repPlayers ? ' · '+item.repPlayers : ''} · ${WS_SLOTS[item.startIdx].label}~${wsSlotEndLabel(item.endIdx-1)} (${(item.endIdx-item.startIdx)*30}분)${Number.isFinite(item.avgRating) ? ' · 예상 '+item.avgRating.toFixed(3)+'%' : ''}${differs ? ' — 다른 방식과 다름' : ''}`;
       const border = differs ? `border-left:2px solid var(--accent); border-right:2px solid var(--accent);${isStart?' border-top:2px solid var(--accent);':''}${isEnd?' border-bottom:2px solid var(--accent);':''}` : '';
       html += `<div style="height:16px; box-sizing:border-box; background:${fixed ? typeBg(fixed.type) : typeBg(b.type)}; color:var(--btn-dark); opacity:${differs?1:0.45}; ${border} border-radius:${isStart?'5px 5px 0 0':'0'}; display:flex; align-items:center; justify-content:center; overflow:hidden; padding:0 2px; font-weight:700;" title="${escapeHtml(tip)}">${isStart ? `<span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(label)}</span>` : ''}</div>`;
     });
@@ -5557,7 +5565,7 @@ function renderWeeklyCompare(){
   const pct = (v) => v == null ? '-' : v.toFixed(3) + '%';
   const blockRange = (b) => `${WS_SLOTS[b.startIdx].label}~${wsSlotEndLabel(b.endIdx - 1)}`;
   const blockTxt = (b) => b
-    ? `<b>${escapeHtml(b.name)}</b>${b.repPlayers ? `<div style="font-size:11px; color:var(--text-secondary);">${escapeHtml(b.repPlayers)}</div>` : ''}<div style="font-size:11px; color:var(--text-tertiary);">${blockRange(b)} (${(b.endIdx-b.startIdx)*30}분) · 예상 ${pct(b.avgRating)}</div>`
+    ? `<b>${escapeHtml(b.displayName || b.name)}</b>${b.repPlayers ? `<div style="font-size:11px; color:var(--text-secondary);">${escapeHtml(b.repPlayers)}</div>` : ''}<div style="font-size:11px; color:var(--text-tertiary);">${blockRange(b)} (${(b.endIdx-b.startIdx)*30}분) · 예상 ${pct(b.avgRating)}</div>`
     : '<span style="color:var(--negative);">비어 있음</span>';
 
   // 서로 다른 칸 목록: 30분 칸마다 두 결과의 블록을 비교해서, 같은 짝이 이어지는 구간끼리 한 줄로 묶음
@@ -5682,7 +5690,7 @@ function renderAutoFillGrid(){
         </div>`;
       } else if (block) {
         const isStart = block.startIdx === slot.idx;
-        const label = `${block.name}${block.repPlayers ? ' · '+block.repPlayers : ''}`;
+        const label = `${block.displayName || block.name}${block.repPlayers ? ' · '+block.repPlayers : ''}`;
         html += `<div ondragover="event.preventDefault()" ondrop="onAutoFillCellDrop(event,'${day}', ${slot.idx})" style="height:18px; background:#b8ddfc; color:var(--text-primary); display:flex; align-items:center; justify-content:center; font-size:9px; font-weight:700; position:relative; overflow:hidden; padding:0 3px; border-radius:${isStart?'6px 6px 0 0':'0'};" title="${label} (${block.score}점 · ${BASIS_LABEL[block.basis]})">
           ${isStart ? `<span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${label}</span><span onclick="event.stopPropagation(); removeAutoFillResult(${block.id})" style="position:absolute; top:0; right:2px; cursor:pointer; opacity:0.5; font-size:9px;">✕</span>` : ''}
         </div>`;
@@ -6126,7 +6134,7 @@ function buildPrintFriendlySchedule(fixedList, blockList){
         label = String(cell.data.name||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g, '<br>');
       } else {
         bg = '#b8ddfc';
-        const nameEsc = String(cell.data.name||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+        const nameEsc = String(cell.data.displayName || cell.data.name || '').replace(/&/g,'&amp;').replace(/</g,'&lt;');
         label = nameEsc + (cell.data.repPlayers ? '<br><span style="font-weight:400; font-size:7px;">'+cell.data.repPlayers+'</span>' : '');
       }
       row += `<td rowspan="${cell.span}" style="border:1px solid var(--border); background:${bg}; padding:2px 3px; vertical-align:top; font-size:7.5px; line-height:1.3; word-break:break-word;">${label}</td>`;
