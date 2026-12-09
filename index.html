@@ -507,10 +507,69 @@
   }
 }
 .report-print-item .bento-card { box-shadow:none; border:1px solid var(--border); }
+
+/* ===== 로그인 화면 (2026-12-09 보안 2일차) — 로그인 전에는 대시보드를 숨기고 로그인 카드만 보여줌 ===== */
+body:not(.logged-in) .app,
+body:not(.logged-in) #pin-add-btn { display: none !important; }
+body.logged-in #login-screen { display: none; }
+#login-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+body.auth-checking #login-screen .login-card { visibility: hidden; } /* 로그인 여부 확인 중엔 카드가 잠깐 깜빡이지 않게 */
+.login-card { width: 380px; max-width: 100%; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-card); padding: 36px 32px 28px; }
+.login-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+.login-brand .t1 { font-weight: 700; font-size: 17px; letter-spacing: -0.02em; }
+.login-brand .t2 { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+.login-title { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+.login-desc { font-size: 12.5px; color: var(--text-secondary); line-height: 1.6; margin-bottom: 16px; }
+.login-input { width: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-subtle); color: var(--text-primary); font-family: inherit; font-size: 14px; outline: none; margin-bottom: 10px; }
+.login-input:focus { border-color: var(--accent); }
+.login-input.code { font-family: 'DM Mono', monospace; font-size: 22px; letter-spacing: 0.4em; text-align: center; }
+.login-btn { width: 100%; padding: 12px; border: none; border-radius: 12px; background: var(--accent); color: #fff; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.login-btn:disabled { opacity: 0.5; cursor: default; }
+.login-links { display: flex; justify-content: space-between; margin-top: 14px; }
+.login-link { background: none; border: none; padding: 0; color: var(--accent); font-family: inherit; font-size: 12.5px; cursor: pointer; }
+.login-link:disabled { color: var(--text-tertiary); cursor: default; }
+.login-msg { min-height: 18px; font-size: 12.5px; line-height: 1.5; margin-top: 12px; color: var(--text-secondary); }
+.login-msg.error { color: var(--negative); }
+.login-foot { font-size: 11.5px; color: var(--text-tertiary); margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); line-height: 1.6; }
+.user-box { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
-<body>
+<body class="auth-checking">
+
+<!-- ================= 로그인 화면 (2026-12-09) — 이메일 → 6자리 코드 → 입장 ================= -->
+<div id="login-screen">
+  <div class="login-card">
+    <div class="login-brand">
+      <div class="brand-mark"></div>
+      <div>
+        <div class="t1">바둑TV</div>
+        <div class="t2">편성전략 분석 플랫폼</div>
+      </div>
+    </div>
+
+    <form id="login-step-email" onsubmit="event.preventDefault(); sendLoginCode();">
+      <div class="login-title">로그인</div>
+      <div class="login-desc">회사 메일(@baduk.or.kr)을 입력하면 6자리 로그인 코드를 보내드려요.</div>
+      <input id="login-email" class="login-input" type="email" autocomplete="email" placeholder="이름@baduk.or.kr" required>
+      <button id="login-send-btn" class="login-btn" type="submit">코드 받기</button>
+    </form>
+
+    <form id="login-step-code" style="display:none;" onsubmit="event.preventDefault(); verifyLoginCode();">
+      <div class="login-title">코드 입력</div>
+      <div class="login-desc"><b id="login-email-shown"></b>로 보낸 6자리 코드를 입력해 주세요. 코드는 10분 동안 쓸 수 있어요.</div>
+      <input id="login-code" class="login-input code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" required>
+      <button id="login-verify-btn" class="login-btn" type="submit">입장</button>
+      <div class="login-links">
+        <button type="button" class="login-link" onclick="showLoginStep('email')">이메일 다시 입력</button>
+        <button type="button" class="login-link" id="login-resend-btn" onclick="sendLoginCode(true)">코드 다시 받기</button>
+      </div>
+    </form>
+
+    <div id="login-msg" class="login-msg"></div>
+    <div class="login-foot">메일이 안 보이면 스팸함도 확인해 주세요. 처음 로그인하면 계정이 자동으로 만들어져요.</div>
+  </div>
+</div>
 
 <div id="report-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:1000; align-items:center; justify-content:center;">
   <div style="background:var(--bg-card); border-radius:16px; padding:28px; width:520px; max-height:82vh; display:flex; flex-direction:column; box-shadow:0 20px 60px rgba(0,0,0,0.2);">
@@ -635,6 +694,10 @@
           <input type="date" id="date-to" class="date-input">
         </div>
         <button class="btn-report" onclick="openReportModal()">보고서 생성</button>
+        <div class="user-box">
+          <span id="user-email"></span>
+          <button class="theme-toggle" type="button" onclick="logout()">로그아웃</button>
+        </div>
       </div>
     </div>
 
@@ -1251,13 +1314,14 @@
 
 <script>
 /* ============ SUPABASE 연결 설정 ============ */
-// ⚠️ 여기 URL/키는 anon(공개용) 키만 넣으세요. service_role 키는 절대 브라우저 코드에 넣으면 안 됩니다.
+// ⚠️ 여기에는 공개용 키(sb_publishable_...)만 넣으세요. 관리자 키(sb_secret_ / service_role)는 절대 브라우저 코드에 넣으면 안 됩니다.
+// 2026-12-09: 옛 anon(JWT) 키 → 새 publishable 키로 교체. 데이터는 로그인한 사람(authenticated)의 토큰으로 읽음.
 const LOADING_TEXT = '⏳ 로딩 중입니다';
 const LOADING_HTML = `<span class="loading-msg">${LOADING_TEXT}</span>`;
 const SUPABASE_URL = 'https://fvjxpdbnenbbfsgrondc.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZ2anhwZGJuZW5iYmZzZ3JvbmRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODU4MjA5NzAsImV4cCI6MjEwMTM5Njk3MH0.qCBzFg9pnmHRqgceCHkq9M7z-Xv6DnwP067CwL27TCs';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_tHfZ10yLiG9I4F8RHhsbRw_B5-v2hsO';
 
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
 // 채널명 → channel_id. 예전엔 차트 그릴 때마다 dim_channel을 매번 다시 조회했음 —
 // 처음 한 번만 전체 채널 목록을 받아 기억해두고 이후엔 그걸 씀 (동시에 여러 번 불려도 요청은 1번만 나감)
@@ -6553,8 +6617,124 @@ function withChartLoading(fnName, canvasId){
 withChartLoading('drawCompetitorChart', 'chart-competitor');
 withChartLoading('renderMinuteComparisons', 'chart-minute');
 
+/* ============ 로그인 (2026-12-09 보안 2일차) ============ */
+// 방식: 이메일 입력 → Supabase가 6자리 코드를 메일로 보냄 → 코드 입력 → 입장. 메일에 링크는 없음.
+// @baduk.or.kr 검사는 여기서는 안내용일 뿐이고, 실제로 막는 건 Supabase 서버 쪽 훅(Auth Hook)임.
+// 로그인 상태는 브라우저에 저장돼 새로고침해도 유지됨(supabase-js 기본 동작).
+const LOGIN_DOMAIN = '@baduk.or.kr';
+const LOGIN_RESEND_SEC = 60;      // 서버의 "같은 사람 60초 간격" 제한에 맞춤
+let __loginEmail = '';
+let __resendTimer = null;
+let __appStarted = false;
+
+function setLoginMsg(text, isError){
+  const el = document.getElementById('login-msg');
+  el.textContent = text || '';
+  el.classList.toggle('error', !!isError);
+}
+function showLoginStep(step){
+  document.getElementById('login-step-email').style.display = step === 'email' ? '' : 'none';
+  document.getElementById('login-step-code').style.display = step === 'code' ? '' : 'none';
+  setLoginMsg('');
+  setTimeout(() => document.getElementById(step === 'email' ? 'login-email' : 'login-code')?.focus(), 0);
+}
+function startResendCountdown(){
+  const btn = document.getElementById('login-resend-btn');
+  let left = LOGIN_RESEND_SEC;
+  clearInterval(__resendTimer);
+  btn.disabled = true;
+  btn.textContent = `코드 다시 받기 (${left}초)`;
+  __resendTimer = setInterval(() => {
+    left--;
+    if (left <= 0) { clearInterval(__resendTimer); btn.disabled = false; btn.textContent = '코드 다시 받기'; }
+    else btn.textContent = `코드 다시 받기 (${left}초)`;
+  }, 1000);
+}
+// Supabase 오류를 알아듣기 쉬운 말로 바꿈 (원문은 콘솔에 남김)
+function loginErrorText(err, stage){
+  const code = err?.code || '';
+  const msg = (err?.message || '').toLowerCase();
+  if (err?.status === 429 || code.includes('rate_limit') || msg.includes('security purposes'))
+    return '요청이 너무 잦아요. 1분쯤 뒤에 다시 시도해 주세요.';
+  if (stage === 'verify' && (code === 'otp_expired' || msg.includes('expired') || msg.includes('invalid')))
+    return '코드가 맞지 않거나 시간(10분)이 지났어요. 다시 확인하거나 코드를 다시 받아 주세요.';
+  if (code === 'signup_disabled' || msg.includes('signups not allowed'))
+    return '아직 이 메일로는 로그인할 수 없어요. 편성팀에 문의해 주세요.';
+  if (stage === 'send' && (code.startsWith('hook') || err?.status === 400 || err?.status === 403 || err?.status === 422))
+    return '바둑TV 회사 메일(@baduk.or.kr)만 로그인할 수 있어요.';
+  if (msg.includes('fetch') || msg.includes('network'))
+    return '서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.';
+  return '문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.';
+}
+
+async function sendLoginCode(isResend){
+  const email = isResend ? __loginEmail : document.getElementById('login-email').value.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setLoginMsg('이메일 주소를 확인해 주세요.', true); return; }
+  if (!email.endsWith(LOGIN_DOMAIN)) { setLoginMsg('바둑TV 회사 메일(@baduk.or.kr)만 로그인할 수 있어요.', true); return; }
+  const btn = document.getElementById(isResend ? 'login-resend-btn' : 'login-send-btn');
+  btn.disabled = true;
+  setLoginMsg('코드를 보내는 중이에요…');
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+  if (error) {
+    console.error('[login] 코드 요청 실패', error);
+    btn.disabled = false;
+    setLoginMsg(loginErrorText(error, 'send'), true);
+    return;
+  }
+  __loginEmail = email;
+  document.getElementById('login-email-shown').textContent = email;
+  document.getElementById('login-code').value = '';
+  if (!isResend) showLoginStep('code');
+  btn.disabled = false;
+  startResendCountdown();
+  setLoginMsg(isResend ? '코드를 다시 보냈어요. 가장 최근 메일의 코드를 입력해 주세요.' : '메일로 코드를 보냈어요.');
+}
+
+async function verifyLoginCode(){
+  const token = document.getElementById('login-code').value.replace(/\D/g, '');
+  if (token.length !== 6) { setLoginMsg('6자리 숫자를 입력해 주세요.', true); return; }
+  const btn = document.getElementById('login-verify-btn');
+  btn.disabled = true;
+  setLoginMsg('확인하는 중이에요…');
+  const { data, error } = await sb.auth.verifyOtp({ email: __loginEmail, token, type: 'email' });
+  btn.disabled = false;
+  if (error || !data?.session) {
+    console.error('[login] 코드 확인 실패', error);
+    setLoginMsg(loginErrorText(error, 'verify'), true);
+    return;
+  }
+  clearInterval(__resendTimer);
+  enterApp(data.session);
+}
+
+async function logout(){
+  try { await sb.auth.signOut(); } catch (e) { console.error('[login] 로그아웃 실패', e); }
+  location.reload(); // 화면에 남은 데이터를 확실히 비우려고 새로고침 → 로그인 화면
+}
+
+function enterApp(session){
+  document.getElementById('user-email').textContent = session?.user?.email || '';
+  document.body.classList.add('logged-in');
+  document.body.classList.remove('auth-checking');
+  if (!__appStarted) { __appStarted = true; startApp(); }
+}
+
 /* ============ INIT ============ */
 (async function init(){
+  // 로그인 여부부터 확인. 로그인 전에는 데이터를 하나도 불러오지 않음.
+  let session = null;
+  try { ({ data: { session } } = await sb.auth.getSession()); } catch (e) { console.error('[login] 로그인 상태 확인 실패', e); }
+  if (session) enterApp(session);
+  else { document.body.classList.remove('auth-checking'); showLoginStep('email'); }
+
+  // 다른 탭에서 로그아웃하거나 로그인 기간이 끝나면 로그인 화면으로 돌아감
+  sb.auth.onAuthStateChange((event, s) => {
+    if (event === 'SIGNED_OUT' && __appStarted) setTimeout(() => location.reload(), 0);
+    else if (s && !__appStarted) setTimeout(() => enterApp(s), 0); // 다른 탭에서 로그인한 경우
+  });
+})();
+
+async function startApp(){
   // 데이터 로딩(3~4초) 끝날 때까지 기다리지 않고 화면 위치부터 먼저 복원.
   // 화면 전환 자체(어느 메뉴/탭이 보이는지)는 데이터 내용과 무관한 DOM class 토글이라 미리 해도 안전하고,
   // 이렇게 해야 "새로고침하면 대시보드로 잠깐 튀었다가 원래 화면으로 돌아오는" 깜빡임이 없어짐.
@@ -6564,7 +6744,7 @@ withChartLoading('renderMinuteComparisons', 'chart-minute');
   if (PROGRAMS.length === 0) {
     setChartLoading('chart-trend', false);
     document.querySelector('.content').insertAdjacentHTML('afterbegin',
-      '<div style="padding:16px; background:#fff3cd; border-radius:8px; margin-bottom:16px; font-size:13px;">⚠ 데이터를 불러오지 못했어요. SUPABASE_URL/ANON_KEY 설정을 확인해주세요 (콘솔 로그 참고).</div>');
+      '<div style="padding:16px; background:#fff3cd; border-radius:8px; margin-bottom:16px; font-size:13px;">⚠ 데이터를 불러오지 못했어요. 새로고침하거나 로그아웃 후 다시 로그인해 보세요. 계속되면 SUPABASE_URL/공개 키 설정을 확인해주세요 (콘솔 로그 참고).</div>');
     return;
   }
   // 렌더 함수 하나가 에러를 던지더라도 나머지 탭들은 계속 렌더링되도록 개별 방어.
@@ -6588,7 +6768,7 @@ withChartLoading('renderMinuteComparisons', 'chart-minute');
   safeRender('renderRegression', renderRegression);
   // renderSankey(); // 공사중: 시청자 이동 지도 임시 비활성화 (관련 마크업도 함께 주석처리됨)
   safeRender('renderFatigue', renderFatigue);
-})();
+}
 </script>
 </body>
 </html>
