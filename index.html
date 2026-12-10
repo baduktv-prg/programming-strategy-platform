@@ -4295,9 +4295,16 @@ async function sendThemeChatMessage(){
     turns++;
     let data;
     try {
+      // 로그인 토큰을 같이 보냄(Worker가 로그인한 회사 메일 사용자만 받도록). 만료된 토큰은 getSession이 자동 갱신
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) {
+        themeChatHistory.push({ role: 'assistant', content: '⚠ 로그인이 풀렸어요. 새로고침 후 다시 로그인해 주세요.' });
+        renderThemeChatMessages();
+        return;
+      }
       const res = await fetch(THEME_CHAT_WORKER_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
         body: JSON.stringify(forceNoTools ? { messages: themeChatHistory } : { messages: themeChatHistory, tools: THEME_AI_TOOLS }),
       });
       data = await res.json();
